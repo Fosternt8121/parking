@@ -9,6 +9,10 @@
 <meta name="theme-color" content="#09090b">
 <title>Где моя машина?</title>
 <link rel="manifest" href="manifest.json">
+<!-- Подключаем Leaflet (карты) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
 <style>
   :root {
     --bg: #09090b; --bg-gradient: radial-gradient(circle at top left, #1c1c22, #09090b);
@@ -30,30 +34,39 @@
   h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; text-align: center; }
   .subtitle { font-size: 13px; color: var(--text-muted); margin-top: 4px; text-align: center; }
 
-  .compass-container { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 20px 0; }
+  /* Компас */
+  .compass-container { display: flex; flex-direction: column; align-items: center; margin: 10px 0; }
   .compass-ring {
-    width: 240px; height: 240px; border-radius: 50%;
-    border: 4px solid rgba(255, 255, 255, 0.1);
+    width: 140px; height: 140px; border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.1);
     display: flex; align-items: center; justify-content: center;
-    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.5); position: relative;
+    box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5); position: relative;
   }
   .compass-arrow {
-    width: 100px; height: 100px; background: var(--accent);
+    width: 60px; height: 60px; background: var(--accent);
     clip-path: polygon(50% 0%, 100% 100%, 50% 85%, 0% 100%);
-    transition: transform 0.3s ease-out; /* Плавный поворот */
-    filter: drop-shadow(0 0 15px rgba(59, 130, 246, 0.6));
+    transition: transform 0.3s ease-out;
+    filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.6));
   }
-  .distance-display { margin-top: 30px; text-align: center; }
-  .distance-value { font-size: 48px; font-weight: 800; color: var(--accent); line-height: 1; }
-  .distance-unit { font-size: 16px; color: var(--text-muted); font-weight: 600; margin-top: 4px; }
+  .distance-display { margin-top: 10px; text-align: center; }
+  .distance-value { font-size: 32px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .distance-unit { font-size: 14px; color: var(--text-muted); font-weight: 600; }
+
+  /* Карта */
+  #map-container {
+    height: 220px; width: 100%; border-radius: var(--radius-lg);
+    overflow: hidden; margin-bottom: 16px; border: 1px solid var(--card-border);
+    background: #1c1c22; /* Заглушка, пока карта грузится */
+    z-index: 1;
+  }
 
   .info-card {
-    background: var(--card-bg); border-radius: var(--radius-lg); padding: 16px;
-    margin-bottom: 16px; border: 1px solid var(--card-border);
+    background: var(--card-bg); border-radius: var(--radius-lg); padding: 12px;
+    margin-bottom: 12px; border: 1px solid var(--card-border);
     backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); text-align: center;
   }
-  .info-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
-  .info-value { font-size: 18px; font-weight: 700; }
+  .info-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 2px; }
+  .info-value { font-size: 16px; font-weight: 700; }
 
   .btn {
     width: 100%; padding: 16px; border-radius: var(--radius-md); border: none;
@@ -65,33 +78,37 @@
   .btn-primary { background: var(--accent-gradient); color: #fff; box-shadow: 0 4px 12px rgba(37,99,235,0.3); }
   .btn-danger { background: rgba(252, 165, 165, 0.15); color: var(--danger); border: 1px solid rgba(252, 165, 165, 0.3); }
   .btn-secondary { background: rgba(255, 255, 255, 0.1); color: #fff; }
-  .btn-group { display: flex; flex-direction: column; gap: 12px; }
+  .btn-group { display: flex; flex-direction: column; gap: 10px; }
 
-  .empty-state { text-align: center; padding: 40px 20px; }
-  .empty-icon { font-size: 64px; margin-bottom: 16px; opacity: 0.5; }
-  .empty-text { font-size: 16px; color: var(--text-muted); line-height: 1.5; }
+  .empty-state { text-align: center; padding: 20px; }
+  .empty-icon { font-size: 48px; margin-bottom: 12px; opacity: 0.5; }
+  .empty-text { font-size: 15px; color: var(--text-muted); line-height: 1.5; }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 
-<div class="header animate-in">
+<div class="header">
   <h1>🚗 Парковка</h1>
-  <p class="subtitle" id="subtitle">Навигатор к машине</p>
+  <p class="subtitle">Навигатор к машине</p>
 </div>
 
 <div id="view-empty" class="section active">
-  <div class="empty-state animate-in">
+  <div class="empty-state">
     <div class="empty-icon">🅿️</div>
     <div class="empty-text">Машина не припаркована.<br>Нажми кнопку, когда выйдешь из машины.</div>
   </div>
-  <button class="btn btn-primary animate-in" style="animation-delay: 0.1s;" onclick="requestCompassAndSave()">
+  <button class="btn btn-primary" onclick="requestCompassAndSave()">
     📍 Я припарковался
   </button>
 </div>
 
 <div id="view-parked" class="section hidden">
-  <div class="compass-container animate-in">
+  <!-- Карта -->
+  <div id="map-container"></div>
+
+  <!-- Компас и расстояние -->
+  <div class="compass-container">
     <div class="compass-ring">
       <div class="compass-arrow" id="compassArrow"></div>
     </div>
@@ -101,12 +118,12 @@
     </div>
   </div>
 
-  <div class="info-card animate-in" style="animation-delay: 0.1s;">
+  <div class="info-card">
     <div class="info-label">Припарковано</div>
     <div class="info-value" id="parkedTime">--:--</div>
   </div>
 
-  <div class="btn-group animate-in" style="animation-delay: 0.2s;">
+  <div class="btn-group">
     <button class="btn btn-secondary" onclick="updateLocation()">🔄 Обновить</button>
     <button class="btn btn-danger" onclick="clearParking()">🗑️ Я уехал</button>
   </div>
@@ -116,31 +133,73 @@
 // ============ ЛОГИКА ============
 let parkedCar = JSON.parse(localStorage.getItem('parked_car')) || null;
 let watchId = null;
-let compassHeading = 0;       // Направление телефона (куда смотрит верх)
-let targetBearing = 0;        // Направление на машину от севера
-let smoothedBearing = 0;      // Сглаженное значение для стрелки
+let compassHeading = 0;
+let targetBearing = 0;
+let smoothedBearing = 0;
 let compassStarted = false;
 
-// 1. Запрос разрешений и сохранение координат
+// Переменные для карты
+let map = null;
+let carMarker = null;
+let userMarker = null;
+
+// 1. Инициализация карты
+function initMap(lat, lon) {
+  if (map) {
+    // Если карта уже создана, просто двигаем вид
+    map.setView([lat, lon], 17);
+    return;
+  }
+
+  // Создаем карту, центрируем на машине
+  map = L.map('map-container').setView([lat, lon], 17);
+  
+  // Загружаем слой карты (OpenStreetMap)
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  // Добавляем красную метку (машина)
+  carMarker = L.marker([lat, lon]).addTo(map)
+    .bindPopup('🚗 Твоя машина');
+}
+
+// 2. Обновление позиции пользователя на карте
+function updateUserOnMap(lat, lon) {
+  if (!map) return;
+
+  if (userMarker) {
+    userMarker.setLatLng([lat, lon]);
+  } else {
+    // Синий круг для пользователя
+    userMarker = L.circleMarker([lat, lon], {
+      radius: 8, fillColor: '#3b82f6', color: '#fff', weight: 2, fillOpacity: 1
+    }).addTo(map);
+  }
+
+  // Автоматически подстраиваем карту, чтобы видеть и машину, и себя
+  if (carMarker) {
+    const group = L.featureGroup([carMarker, userMarker]);
+    map.fitBounds(group.getBounds().pad(0.2)); // 0.2 = отступ по краям
+  }
+}
+
+// 3. Сохранение парковки (запрос разрешений)
 async function requestCompassAndSave() {
   if(navigator.vibrate) navigator.vibrate(10);
 
-  // Запрос компаса (для iOS 13+)
+  // Запрос компаса (iOS)
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
     try {
       const permission = await DeviceOrientationEvent.requestPermission();
       if (permission !== 'granted') {
         alert('Без доступа к компасу стрелка не будет работать. Разреши в настройках Safari.');
       }
-    } catch (e) {
-      console.warn('Ошибка разрешения компаса:', e);
-    }
+    } catch (e) { console.warn(e); }
   }
 
-  if (!navigator.geolocation) {
-    alert('Геолокация не поддерживается');
-    return;
-  }
+  if (!navigator.geolocation) { alert('Геолокация не поддерживается'); return; }
 
   navigator.geolocation.getCurrentPosition(
     (position) => {
@@ -150,28 +209,28 @@ async function requestCompassAndSave() {
         time: new Date().toISOString()
       };
       localStorage.setItem('parked_car', JSON.stringify(parkedCar));
+      
       showParkedView();
-      startCompass();      // Запускаем компас
-      startTracking();     // Запускаем GPS
+      initMap(parkedCar.lat, parkedCar.lon); // Инициализируем карту
+      
+      startCompass();
+      startTracking();
     },
     (err) => alert('Не удалось получить GPS. Разреши геолокацию.'),
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
 }
 
-// 2. Компас (направление телефона)
+// 4. Компас
 function startCompass() {
   if (compassStarted) return;
   compassStarted = true;
 
-  // iOS: используем webkitCompassHeading
   if (window.DeviceOrientationEvent) {
     window.addEventListener('deviceorientation', (event) => {
-      // В iOS это свойство дает направление на север (0 = север)
       if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
         compassHeading = event.webkitCompassHeading;
       } else if (event.alpha !== null) {
-        // Android: alpha обычно 0 = север, но может быть инвертирован
         compassHeading = 360 - event.alpha;
       }
       updateArrow();
@@ -179,14 +238,17 @@ function startCompass() {
   }
 }
 
-// 3. GPS и расстояние
+// 5. GPS и расстояние
 function startTracking() {
   if (watchId !== null) return;
   watchId = navigator.geolocation.watchPosition(
     (position) => {
       if (!parkedCar) return;
-      const dist = getDistance(position.coords.latitude, position.coords.longitude, parkedCar.lat, parkedCar.lon);
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
       
+      // Расстояние
+      const dist = getDistance(lat, lon, parkedCar.lat, parkedCar.lon);
       const distEl = document.getElementById('distanceValue');
       const unitEl = document.getElementById('distanceUnit');
       if (dist < 1000) {
@@ -197,32 +259,27 @@ function startTracking() {
         unitEl.textContent = 'км';
       }
 
-      // Направление на машину (от севера)
-      targetBearing = getBearing(position.coords.latitude, position.coords.longitude, parkedCar.lat, parkedCar.lon);
+      // Направление
+      targetBearing = getBearing(lat, lon, parkedCar.lat, parkedCar.lon);
       updateArrow();
+
+      // Обновляем карту
+      updateUserOnMap(lat, lon);
     },
     (err) => console.log('GPS ошибка:', err),
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
   );
 }
 
-// 4. Обновление стрелки (сглаживание + учет поворота телефона)
+// 6. Стрелка (сглаживание)
 function updateArrow() {
-  // Куда должна смотреть стрелка на экране: направление на машину минус поворот телефона
   let desiredRotation = targetBearing - compassHeading;
-
-  // Сглаживание (low-pass filter) с учетом перехода через 360
   let diff = desiredRotation - smoothedBearing;
-  // Приводим разницу к диапазону -180..180 (чтобы не крутиться на 360)
   while (diff > 180) diff -= 360;
   while (diff < -180) diff += 360;
-  
-  smoothedBearing += diff * 0.15; // Плавно приближаемся (0.15 = скорость)
-
-  // Нормализуем для CSS
+  smoothedBearing += diff * 0.15;
   let cssRotation = smoothedBearing % 360;
   if (cssRotation < 0) cssRotation += 360;
-
   document.getElementById('compassArrow').style.transform = `rotate(${cssRotation}deg)`;
 }
 
@@ -240,25 +297,39 @@ function getBearing(lat1, lon1, lat2, lon2) {
   return (Math.atan2(y, x) * 180/Math.PI + 360) % 360;
 }
 
-// Остальные функции (показ, сброс)
+// Остальное
 function showParkedView() {
   document.getElementById('view-empty').classList.add('hidden');
   document.getElementById('view-parked').classList.remove('hidden');
   const date = new Date(parkedCar.time);
   document.getElementById('parkedTime').textContent = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  
+  // Небольшая задержка, чтобы контейнер карты успел отрисоваться
+  setTimeout(() => { if(map) map.invalidateSize(); }, 100);
 }
+
 function clearParking() {
   if (!confirm('Точно уехал?')) return;
   parkedCar = null; localStorage.removeItem('parked_car');
   if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
   document.getElementById('view-empty').classList.remove('hidden');
   document.getElementById('view-parked').classList.add('hidden');
+  if(map) { map.remove(); map = null; carMarker = null; userMarker = null; } // Сброс карты
   if(navigator.vibrate) navigator.vibrate([10, 30, 10]);
 }
+
 function updateLocation() { if(navigator.vibrate) navigator.vibrate(5); startTracking(); }
 
-// Инициализация
-if (parkedCar) { showParkedView(); startCompass(); startTracking(); }
+// Инициализация при загрузке
+if (parkedCar) {
+  showParkedView();
+  // Даем DOM загрузиться, затем инициализируем карту
+  setTimeout(() => {
+    initMap(parkedCar.lat, parkedCar.lon);
+    startCompass();
+    startTracking();
+  }, 300);
+}
 </script>
 </body>
 </html>
